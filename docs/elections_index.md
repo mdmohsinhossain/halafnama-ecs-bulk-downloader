@@ -2594,9 +2594,3 @@ This file lists available elections, zillas (districts) and constituencies with 
 | 278 | জেলা পরিষদ সাধারণ নির্বাচন-১৭.১০.২০২২ | 58 | মৌলভীবাজার | 000 |  | 15:চেয়ারম্যান; 16:সাধারণ আসনের সদস্য; 17:সংরক্ষিত আসনের সদস্য |
 | 278 | জেলা পরিষদ সাধারণ নির্বাচন-১৭.১০.২০২২ | 90 | সুনামগঞ্জ | 000 |  | 15:চেয়ারম্যান; 16:সাধারণ আসনের সদস্য; 17:সংরক্ষিত আসনের সদস্য |
 | 278 | জেলা পরিষদ সাধারণ নির্বাচন-১৭.১০.২০২২ | 91 | সিলেট | 000 |  | 15:চেয়ারম্যান; 16:সাধারণ আসনের সদস্য; 17:সংরক্ষিত আসনের সদস্য |
-
-## How to use these IDs
-Example: Download all documents for a single constituency:
-```
-python ecs_downloader.py --election-id <election_id> --zilla-id <zilla_id> --constituency-id <constituency_id> --out ./ecs_downloads --concurrency 4
-```

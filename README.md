@@ -48,7 +48,15 @@ Notes:
 
 See the **Examples** section below for common scenarios.
 
+
+**Find IDs:** Use `docs/elections_index.md` or `docs/elections_index.csv` to look up the correct `election_id`, `zilla_id` and `constituency_id` that you want to download. The `candidate_types` column lists candidate-type IDs (use `--candidate-type-id` to filter). Status codes are: `18` = submitted, `12` = valid, `11` = final — pass `--status-id <id>` to target a specific status. Regenerate the index if needed with:
+
+```bash
+python scripts/generate_index.py --out docs --verbose
+```
+
 ## Examples
+
 
 - Dry-run (preview only; nothing saved):
 
@@ -60,6 +68,27 @@ python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 -
 
 ```bash
 python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --concurrency 4 --retries 3 --english-folders --verbose
+```
+
+## How to use these IDs
+Example: Download all documents for a single constituency:
+```
+python ecs_downloader.py --election-id <election_id> --zilla-id <zilla_id> --constituency-id <constituency_id> --out ./ecs_downloads --concurrency 4
+```
+
+### Status codes
+The site uses numeric `status_id` values to indicate the document status. Common values and meanings are:
+
+- `18` — দাখিলকৃত (submitted)
+- `12` — বৈধ (valid)
+- `11` — চূড়ান্ত (final)
+
+Use `--status-id <id>` with `ecs_downloader.py` to select documents with the corresponding status.
+
+- Download only final (`status_id=11`) documents for candidate type `1` in Chandpur (useful to target a specific document set):
+
+```bash
+python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --candidate-type-id 1 --status-id 11 --concurrency 4 --retries 3 --verbose
 ```
 
 - Same, but transliterate filenames to ASCII (useful on systems that prefer ASCII filenames):
@@ -119,3 +148,5 @@ If you prefer a different layout or a console entrypoint, tell me and I can add 
 **Status:** Hobby / Unmaintained — I do **not** actively maintain this project.
 
 If you'd like to contribute, improve, or take over maintenance, please fork the repository, submit a pull request, or open an issue to discuss transfer of maintainership. Credit: **Md Mohsin Hossain** — https://mdmohsinhossain.github.io
+
+# JUSTICE FOR HADI 🔁
