@@ -1,25 +1,19 @@
-# Python
 __pycache__/
 *.py[cod]
-*.so
-
-# Virtualenv
+.pytest_cache/
+.ruff_cache/
+.venv/
 venv/
 .env
 
-# IDEs
 .vscode/
 .idea/
-
-# macOS
 .DS_Store
 
-# Downloads created by script (keep manifest if you want by removing the exception)
 ecs_downloads/*
 !ecs_downloads/manifest.json
-
-# Build / site assets used only for analysis
+/downloads/
+current-index/
 src/
 
-# pytest cache
-.pytest_cache/
+.ai/

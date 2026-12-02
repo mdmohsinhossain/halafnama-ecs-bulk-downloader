@@ -1,118 +1,172 @@
 #!/usr/bin/env python3
-# Author: Md Mohsin Hossain
-# Website: https://mdmohsinhossain.github.io
-"""Generate a Markdown index of election, zilla (district) and constituency IDs/names.
+"""Generate Markdown and CSV indexes of the IDs used by the downloader."""
 
-Usage example:
-  python scripts/generate_index.py --out docs --verbose
-
-The script uses the downloader's helper functions to query the remote endpoints and writes
-`<out>/elections_index.md` with tables that map IDs to names for easy reference.
-"""
 import argparse
-import logging
-from pathlib import Path
-import sys
 import csv
-from typing import List, Optional
+import logging
+import sys
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 
-# Ensure project root on path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import ecs_downloader as ed
+import requests
+
+# Direct invocation puts scripts/ on the import path. The package is at the root.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from halafnama.ecs import ELECTION_TYPE_NAMES, ELECTION_TYPES, ECSClient, open_session  # noqa: E402
+
+logger = logging.getLogger(__name__)
+COLUMNS = (
+    "election_type_id",
+    "election_type_name",
+    "election_id",
+    "election_name",
+    "zilla_id",
+    "zilla_name",
+    "constituency_id",
+    "constituency_name",
+    "candidate_types",
+)
 
 
-def generate(out_dir: Path, election_types: Optional[List[int]] = None, verbose: bool = False, write_csv: bool = True, include_candidate_types: bool = True):
+def _index_rows(client: ECSClient, type_id: int) -> Iterator[tuple]:
+    for election in client.elections(type_id):
+        election_id = election.get("electionID")
+        election_name = election.get("election_name")
+        districts = client.districts(election_id)
+        if not districts:
+            yield election_id, election_name, "", "", "", ""
+        for district in districts:
+            district_id = district.get("zillaID")
+            district_name = district.get("zilla_name")
+            constituencies = client.constituencies(election_id, district_id)
+            if not constituencies:
+                yield election_id, election_name, district_id, district_name, "", ""
+            for constituency in constituencies:
+                yield (
+                    election_id,
+                    election_name,
+                    district_id,
+                    district_name,
+                    constituency.get("constituencyID"),
+                    constituency.get("constituency_name"),
+                )
+
+
+def _markdown_cell(value: object) -> str:
+    text = str(value) if value is not None else ""
+    return " ".join(text.splitlines()).replace("|", r"\|")
+
+
+def _write_indexes(
+    out_dir: Path, markdown: list[str], rows: list[tuple]
+) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    md_path = out_dir / "elections_index.md"
+    markdown_path = out_dir / "elections_index.md"
     csv_path = out_dir / "elections_index.csv"
-    election_types = election_types or ed.ELECTION_TYPES
+    with TemporaryDirectory(prefix=".index-", dir=out_dir) as directory:
+        staging = Path(directory)
+        draft_markdown = staging / markdown_path.name
+        draft_csv = staging / csv_path.name
+        draft_markdown.write_text("\n".join(markdown).rstrip() + "\n", encoding="utf-8")
+        with draft_csv.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(COLUMNS)
+            writer.writerows(rows)
 
-    lines = ["# Elections index\n", "This file lists available elections, zillas (districts) and constituencies with their IDs so you can supply CLI arguments to `ecs_downloader.py`.\n\n"]
-
-    # Prepare CSV rows
-    csv_rows = []
-
-    for et in election_types:
-        et_name = ed.ELECTION_TYPE_NAMES.get(et, "unknown")
-        lines.append(f"## Election type {et} — {et_name}\n")
-        # Fetch candidate types for this election type (if requested)
-        candidate_type_map = ed.get_candidate_types_for(et) if include_candidate_types else {}
-        if candidate_type_map:
-            # add a small subsection listing candidate types
-            lines.append("**Candidate types:**\n\n")
-            for cid, cname in candidate_type_map.items():
-                lines.append(f"- `{cid}`: {cname or ''}\n")
-            lines.append("\n")
-        lines.append("| election_id | election_name | zilla_id | zilla_name | constituency_id | constituency_name | candidate_types |\n")
-        lines.append("|---|---|---|---|---|---|---|\n")
-        elections = ed.get_elections_by_type(et)
-        if not elections:
-            lines.append("(no elections returned)\n\n")
-            continue
-        # Build a semicolon-separated candidate types string for CSV convenience
-        candidate_types_str = "; ".join([f"{k}:{v}" for k, v in sorted(candidate_type_map.items(), key=lambda x: int(x[0]))]) if candidate_type_map else ""
-        for e in elections:
-            election_id = e.get("electionID")
-            election_name = e.get("election_name")
-            zillas = ed.get_zillas(election_id)
-            if not zillas:
-                # row without zillas
-                lines.append(f"| {election_id} | {election_name or ''} |  |  |  |  | {candidate_types_str} |\n")
-                csv_rows.append([et, et_name, election_id, election_name or '', '', '', '', candidate_types_str])
-                continue
-            for z in zillas:
-                zilla_id = z.get("zillaID")
-                zilla_name = z.get("zilla_name")
-                constituencies = ed.get_constituencies(election_id, zilla_id)
-                if not constituencies:
-                    lines.append(f"| {election_id} | {election_name or ''} | {zilla_id} | {zilla_name or ''} |  |  | {candidate_types_str} |\n")
-                    csv_rows.append([et, et_name, election_id, election_name or '', zilla_id, zilla_name or '', '', candidate_types_str])
-                    continue
-                for c in constituencies:
-                    cid = c.get("constituencyID")
-                    cname = c.get("constituency_name")
-                    lines.append(f"| {election_id} | {election_name or ''} | {zilla_id} | {zilla_name or ''} | {cid} | {cname or ''} | {candidate_types_str} |\n")
-                    csv_rows.append([et, et_name, election_id, election_name or '', zilla_id, zilla_name or '', cid, cname or '', candidate_types_str])
-        lines.append("\n")
-
-    # Add a short example how to use these IDs
-    lines.append("## How to use these IDs\n")
-    lines.append("Example: Download all documents for a single constituency:\n")
-    lines.append("```\npython ecs_downloader.py --election-id <election_id> --zilla-id <zilla_id> --constituency-id <constituency_id> --out ./ecs_downloads --concurrency 4\n```")
-
-    md_path.write_text("".join(lines), encoding="utf-8")
-    if verbose:
-        logging.info("Wrote %s", md_path)
-
-    if write_csv:
-        # determine headers and write CSV
-        headers = ["election_type_id", "election_type_name", "election_id", "election_name", "zilla_id", "zilla_name", "constituency_id", "constituency_name", "candidate_types"]
-        with open(csv_path, "w", newline='', encoding='utf-8') as csvfile:
-            writer = csv.writer(csvfile)
-            writer.writerow(headers)
-            for row in csv_rows:
-                # normalize row length to match headers
-                if len(row) == 8:
-                    # rows built with constituency present
-                    writer.writerow(row)
-                elif len(row) == 7:
-                    writer.writerow(row + [''])
+        # Keep both old files until both replacements succeed.
+        backups = {}
+        replacements = ((draft_csv, csv_path), (draft_markdown, markdown_path))
+        for _, target in replacements:
+            if target.exists():
+                backup = staging / f"{target.name}.bak"
+                copyfile(target, backup)
+                backups[target] = backup
+        published = []
+        try:
+            for draft, target in replacements:
+                draft.replace(target)
+                published.append(target)
+        except (OSError, KeyboardInterrupt):
+            for target in published:
+                backup = backups.get(target)
+                if backup is None:
+                    target.unlink()
                 else:
-                    # pad short rows
-                    writer.writerow(row + [''] * (len(headers) - len(row)))
-        if verbose:
-            logging.info("Wrote CSV %s", csv_path)
-
-    return md_path, (csv_path if write_csv else None)
+                    backup.replace(target)
+            raise
+    return markdown_path, csv_path
 
 
-if __name__ == '__main__':
-    p = argparse.ArgumentParser()
-    p.add_argument("--out", default="docs", help="Output directory for the markdown file")
-    p.add_argument("--election-types", nargs='+', type=int, help="List of election types to include", default=None)
-    p.add_argument("--verbose", action='store_true')
-    args = p.parse_args()
+def generate(
+    client: ECSClient, out_dir: Path, election_types: Iterable[int] = ELECTION_TYPES
+) -> tuple[Path, Path]:
+    markdown = [
+        "# Elections index\n",
+        "Use these IDs with `ecs_downloader.py`. The same data is available "
+        "in [elections_index.csv](elections_index.csv).\n",
+    ]
+    rows = []
+    for type_id in election_types:
+        type_name = ELECTION_TYPE_NAMES.get(type_id, "unknown")
+        markdown.append(f"## Election type {type_id} — {type_name}\n")
+        candidate_types = client.candidate_types(type_id)
+        ordered_types = sorted(candidate_types.items(), key=lambda item: int(item[0]))
+        candidate_labels = "; ".join(
+            f"{key}:{name or ''}" for key, name in ordered_types
+        )
+        if ordered_types:
+            markdown.append("**Candidate types**\n")
+            markdown.extend(
+                f"- `{key}` — {_markdown_cell(name)}" for key, name in ordered_types
+            )
+            markdown.append("")
 
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
-    md = generate(Path(args.out), election_types=args.election_types, verbose=args.verbose)
-    print("Generated", md)
+        area_rows = list(_index_rows(client, type_id))
+        if not area_rows:
+            markdown.append("No elections returned.\n")
+            continue
+        markdown.append("| " + " | ".join(COLUMNS[2:]) + " |")
+        markdown.append("|" + "---|" * len(COLUMNS[2:]))
+        for area in area_rows:
+            row = (*area, candidate_labels)
+            rows.append((type_id, type_name, *row))
+            markdown.append("| " + " | ".join(map(_markdown_cell, row)) + " |")
+        markdown.append("")
+
+    return _write_indexes(out_dir, markdown, rows)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path("docs"),
+        help="Output directory (default: docs)",
+    )
+    parser.add_argument("--election-types", nargs="+", type=int, default=ELECTION_TYPES)
+    parser.add_argument("--verbose", action="store_true", help="Show debug logs")
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s: %(message)s",
+    )
+    try:
+        with open_session() as session:
+            for path in generate(ECSClient(session), args.out, args.election_types):
+                logger.info("Wrote %s", path)
+    except KeyboardInterrupt:
+        logger.info("Index generation interrupted.")
+        return 130
+    except (requests.RequestException, OSError, ValueError) as error:
+        logger.error("%s", error)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

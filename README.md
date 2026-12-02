@@ -1,152 +1,96 @@
-# Halafnama — ECS Candidate Document Bulk Downloader
+# Halafnama
 
-This repository contains a single CLI script that enumerates candidate pages on the ECS site and downloads candidate documents to a structured, resumable directory.
+Download public candidate documents from the Bangladesh Election Commission's
+ECS site. Halafnama organizes documents by election and area and uses SHA-256
+checksums to resume downloads.
 
+## Install
 
-## Why this project exists
+Clone or download this repository and open a terminal in its root. You need
+Python 3.10 or later.
 
-This project started as a hobby effort to make it easy to archive and analyze public candidate documents from the ECS site (original site: http://103.183.38.66), mainly focusing on the 13th National Parliament Election. Key motivations:
-
-- The official site exposes documents via AJAX endpoints but does not provide a bulk-export — this tool automates that process. 💡
-- It provides a reproducible, resume-capable download layout with a manifest (SHA256 + timestamps) so researchers and journalists can verify and reuse the data. 🔐
-- Made to be small and pragmatic: a single CLI script that anyone can run locally without special infrastructure. ⚙️
-
-If these goals are useful to you, feel free to fork, improve, or adopt the project — you're welcome to take over maintenance.
-
-
-## Installation
-
-1. Install Python 3.10+ (3.11 recommended).
-2. Create and activate a virtual environment:
+**Windows PowerShell**
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1    # PowerShell
-# or
-.venv\Scripts\activate        # cmd / bash
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-3. Upgrade pip and install dependencies:
+**macOS or Linux**
 
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-4. Run tests (optional):
+In the commands below, use `.\.venv\Scripts\python.exe` on Windows or
+`.venv/bin/python` on macOS or Linux in place of `python`, or activate the
+virtual environment first.
 
-```bash
-python -m pytest
+## Try a download
+
+Preview one constituency from the public ECS portal. The dry run lists URLs
+and destination paths without saving files.
+
+```sh
+python ecs_downloader.py --election-type-id 1 --election-id 419 --zilla-id 19 --constituency-id 3 --out downloads --dry-run
 ```
 
-Notes:
-- On Windows PowerShell long commands may need to be entered on a single line or escaped with a backtick (`).
-- If your system prefers ASCII filenames, run with `--english-filenames` to transliterate file names.
-- Start with `--dry-run` to preview paths before performing real downloads.
+Remove `--dry-run` to save the files in `downloads/`.
 
-## Quick usage
+## Find election IDs
 
-See the **Examples** section below for common scenarios.
+Generate an index to look up an election, district (`zilla_id`), and constituency.
 
-
-**Find IDs:** Use `docs/elections_index.md` or `docs/elections_index.csv` to look up the correct `election_id`, `zilla_id` and `constituency_id` that you want to download. The `candidate_types` column lists candidate-type IDs (use `--candidate-type-id` to filter). Status codes are: `18` = submitted, `12` = valid, `11` = final — pass `--status-id <id>` to target a specific status. Regenerate the index if needed with:
-
-```bash
-python scripts/generate_index.py --out docs --verbose
+```sh
+python scripts/generate_index.py --election-types 1 --out current-index
 ```
 
-## Examples
+This lists parliamentary elections. Omit `--election-types 1` for all supported
+election types. The checked-in [Markdown](docs/elections_index.md) and
+[CSV](docs/elections_index.csv) indexes are historical snapshots.
 
+Omit `--constituency-id` to search a whole district, or omit both area filters
+to search the election. Use `--candidate-type-id` to select a candidate type
+from the index and `--status-id` to select a status.
 
-- Dry-run (preview only; nothing saved):
+| Status ID | ECS label | Meaning |
+| --- | --- | --- |
+| `18` | দাখিলকৃত | Submitted |
+| `12` | বৈধ | Valid |
+| `11` | চূড়ান্ত | Final |
 
-```bash
-python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --dry-run --english-folders --verbose
-```
+Set `--out` to choose an output directory. Filenames keep their original script
+by default. Use `--english-filenames` for ASCII filenames. Folder labels already
+use ASCII transliteration. The `--english-folders` flag preserves the alternate
+folder naming used by earlier runs.
 
-- Download all candidate documents for Chandpur constituency (260) — saves files and updates the manifest:
+Run `python ecs_downloader.py --help` for all options. The downloader uses one
+worker by default. Increase `--delay` to pause longer between queued downloads.
 
-```bash
-python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --concurrency 4 --retries 3 --english-folders --verbose
-```
+## Output and resume
 
-## How to use these IDs
-Example: Download all documents for a single constituency:
-```
-python ecs_downloader.py --election-id <election_id> --zilla-id <zilla_id> --constituency-id <constituency_id> --out ./ecs_downloads --concurrency 4
-```
+The default output directory is `ecs_downloads/` next to the script.
+Within it, each document goes under
+`election_type/election/candidate_type/district/constituency/status/`.
+`manifest.json` is keyed by source URL. A successful entry records a checksum,
+a UTC timestamp, and the paths used for that document. A failed entry records
+the error.
 
-### Status codes
-The site uses numeric `status_id` values to indicate the document status. Common values and meanings are:
+Rerun the same command to resume. The downloader verifies existing files
+against the manifest and skips matches. A document can appear under different
+status folders when you search across statuses. Use a separate output directory
+for each simultaneous run.
 
-- `18` — দাখিলকৃত (submitted)
-- `12` — বৈধ (valid)
-- `11` — চূড়ান্ত (final)
+Press Ctrl+C to stop and rerun the command when ready. The downloader finishes
+its in-flight work before exiting. If a run fails, add `--verbose` to see the
+requests and errors. Look up IDs from the historical index in a fresh index if
+they return no results. On Windows, try a shorter `--out` path if the
+destination is too long.
 
-Use `--status-id <id>` with `ecs_downloader.py` to select documents with the corresponding status.
+## Project information
 
-- Download only final (`status_id=11`) documents for candidate type `1` in Chandpur (useful to target a specific document set):
-
-```bash
-python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --candidate-type-id 1 --status-id 11 --concurrency 4 --retries 3 --verbose
-```
-
-- Same, but transliterate filenames to ASCII (useful on systems that prefer ASCII filenames):
-
-```bash
-python ecs_downloader.py --out ./ecs_downloads --election-id 478 --zilla-id 13 --constituency-id 260 --concurrency 4 --retries 3 --english-folders --english-filenames --verbose
-```
-
-- Download an entire election (all districts & constituencies):
-
-```bash
-python ecs_downloader.py --out ./ecs_downloads --election-id 478 --concurrency 8 --retries 3 --verbose
-```
-
-**Notes & tips**
-
-- Always start with `--dry-run` to preview files and target paths before downloading. ✅
-- Manifest: after a real run, check `./ecs_downloads/manifest.json` — each entry contains the saved path, SHA256, timestamp, and HTTP status for the source URL.
-- Example saved file path (real run, Bengali filenames):
-
-```
-ecs_downloads/1_national-parliament/478_tryyodsh-jaatiiyy-snsd-nirbaacn/1_snsd-sdsy/13_caandpur/260_caandpur-1/all/আনিছুর রহমান_হলফনামা.pdf
-```
-
-- Be polite: reduce `--concurrency` or add `--delay` (seconds) to lower load on the host when doing large runs.
-
-
-Notes
-
-- `src/` contains site assets (JS/HTML) used to understand the site's AJAX endpoints. Keep it — it documents the site structure we rely on.
-- The project keeps a single canonical command: `ecs_downloader.py` (no duplicates).
-
-Files of interest
-
-- `ecs_downloader.py` — main script (entry point)
-- `requirements.txt` — dependencies
-- `ecs_downloads/manifest.json` — manifest (created after running the script)
-
-Documentation
-
-- An index of available elections, zillas (districts) and constituencies has been generated at `docs/elections_index.md`. It includes candidate-type IDs and names.
-- A CSV export is available at `docs/elections_index.csv` for quick programmatic lookup.
-- Regenerate both files with:
-
-```bash
-python scripts/generate_index.py --out docs --verbose
-```
-If you prefer a different layout or a console entrypoint, tell me and I can add packaging files (pyproject + entry point).
-
-## Credits
-
-- [Md Mohsin Hossain](https://mdmohsinhossain.github.io)
-
-
-## Maintenance status
-
-**Status:** Hobby / Unmaintained — I do **not** actively maintain this project.
-
-If you'd like to contribute, improve, or take over maintenance, please fork the repository, submit a pull request, or open an issue to discuss transfer of maintainership. Credit: **Md Mohsin Hossain** — https://mdmohsinhossain.github.io
-
-# JUSTICE FOR HADI 🔁
+This is a hobby project without active maintenance. Issues and pull requests are
+welcome. See the [maintainer guide](docs/MAINTAINER.md) for the code layout and
+local checks, the [authors file](AUTHORS.md) for credit, and the [license](LICENSE)
+for reuse terms.
