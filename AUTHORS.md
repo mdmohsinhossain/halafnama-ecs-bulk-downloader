@@ -1,3 +1,3 @@
 # Authors
 
-- Md Mohsin Hossain — https://mdmohsinhossain.github.io
+- Md Mohsin Hossain — https://mohsinhossain.pages.dev

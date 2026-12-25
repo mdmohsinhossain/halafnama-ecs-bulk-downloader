@@ -4,4 +4,4 @@ This project follows a standard Code of Conduct. Be respectful, be kind, and ass
 
 Report unacceptable behavior by opening an issue or contacting the maintainers.
 
-**Maintainer / Contact:** Md Mohsin Hossain — https://mdmohsinhossain.github.io
+**Maintainer / Contact:** Md Mohsin Hossain — https://mohsinhossain.pages.dev
